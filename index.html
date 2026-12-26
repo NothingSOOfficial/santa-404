@@ -27,14 +27,20 @@ h1{position:fixed;left:50%;top:clamp(34px,6.5vh,64px);transform:translateX(-50%)
 #loot button{padding:3px 10px;font-size:11px}
 #loot button.secondary{color:#e2e8f0;border-color:rgba(255,255,255,.25)}
 @media(max-width:640px){.hint{display:none}}
+#dbg{position:fixed;left:8px;top:8px;z-index:11;display:none;padding:10px 14px;border-radius:12px;background:rgba(7,13,28,.88);border:1px solid rgba(125,211,252,.5);color:#f1f5f9;font:700 11px/1.7 ui-monospace,Consolas,monospace;pointer-events:none}
+#dbg b{color:#7dd3fc}
+#toast{position:fixed;left:50%;top:clamp(108px,15vh,150px);transform:translateX(-50%);z-index:11;width:max-content;max-width:94vw;padding:5px 12px;border-radius:999px;background:rgba(7,13,28,.88);font-size:11px;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s}
+@media(max-width:560px){#dbg{top:230px}}
 </style>
 </head>
 <body>
 <h1 id="title">404: SANTA FOUND</h1>
 <canvas id="scene" aria-label="Animated 404 page: Santa's sleigh and reindeer fly across a snowy night sky"></canvas>
-<div class="hint">Santa: toss gift · gift: open it · Alt+L lights · G replay · P plow</div>
-<div id="tip">Click Santa for a gift · click a gift to open it</div>
+<div class="hint">Santa: toss gift · gift: open it · Alt+L lights · G replay · P plow · moon: 404</div>
+<div id="tip">Click Santa for a gift · click a gift to open it · click the moon for 404</div>
 <div id="loot" role="status" aria-live="polite"></div>
+<div id="dbg"></div>
+<div id="toast" role="status"></div>
 <div id="sound">🔔 Tap anywhere to hear Santa's greeting</div>
 <div class="hud">
   <div class="pill" id="stats"></div>
@@ -128,9 +134,25 @@ function unlock(){
 }
 
 /* ---------- hud & tree prompt ---------- */
+let dbg=false, toastTimer=0;
+const onMoon=(x,y)=>Math.hypot(x-W*.84,y-Math.max(105,H*.18))<=46;
+function toggle404(){
+  dbg=!dbg;
+  const el=$("toast");
+  el.textContent=dbg?"HTTP 404: Santa Found — telemetry & drift overlay ON":"HTTP 404 overlay OFF";
+  el.style.opacity=1; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.style.opacity=0,2500);
+  $("dbg").style.display=dbg?"block":"none";
+  hud(); chime(dbg?987.77:493.88,.16);
+}
+function draw404(){
+  if(!dbg) return;
+  ctx.fillStyle="rgba(125,211,252,.6)"; ctx.font="700 10px ui-monospace,monospace";
+  for(let x=14;x<W;x+=108) ctx.fillText("404",x,gY(x)-12);
+  $("dbg").innerHTML=`<b>STATUS 404 // SANTA_FOUND</b><br>LANDED:${landed.length} QUEUE:${thr.q} ORB:${flyingOrns.length}<br>SNOWMAN_X:${Math.round(snowmanX)} TREES:${trees.length}`;
+}
 function hud(){
   const m=SNOW[st.snow];
-  $("stats").textContent=`Built: ${st.built} · Popped: ${st.popped} · Plows: ${st.plows} · Lights: ${st.lights?"ON":"OFF"} · Snow: ${m.l} · Opened: ${st.opened} · Hung: ${st.hung}`;
+  $("stats").textContent=`Built: ${st.built} · Popped: ${st.popped} · Plows: ${st.plows} · Lights: ${st.lights?"ON":"OFF"} · Snow: ${m.l} · Opened: ${st.opened} · Hung: ${st.hung}${dbg?" · 404: DBG":""}`;
   $("btnSnow").textContent=`Snow: ${m.l}`; $("btnAurora").textContent=`Aurora: ${st.aurora?"ON":"OFF"}`; $("btnSound").textContent=`Sound: ${st.sound?"ON":"OFF"}`;
 }
 function hideLoot(){
@@ -762,7 +784,7 @@ function drawSkyAndSnow(now,t){
   const halo=ctx.createRadialGradient(mx,my,12,mx,my,150);
   halo.addColorStop(0,"rgba(254,249,195,.35)"); halo.addColorStop(.45,"rgba(186,230,253,.12)"); halo.addColorStop(1,"rgba(186,230,253,0)");
   ctx.fillStyle=halo; ctx.beginPath(); ctx.arc(mx,my,150,0,6.2832); ctx.fill();
-  const mg=ctx.createRadialGradient(mx-10,my-10,6,mx,my,38); mg.addColorStop(0,"#fffef2"); mg.addColorStop(1,"#fde68a");
+  const mg=ctx.createRadialGradient(mx-10,my-10,6,mx,my,38); mg.addColorStop(0,dbg?"#e0f7ff":"#fffef2"); mg.addColorStop(1,dbg?"#38bdf8":"#fde68a");
   dot(mx,my,38,mg);
 
   ctx.fillStyle="#162d4f"; ctx.beginPath(); ctx.moveTo(0,H);
@@ -856,6 +878,7 @@ function loop(now){
   }
 
   drawSnowman(t);
+  draw404();
 
   requestAnimationFrame(loop);
 }
@@ -881,7 +904,7 @@ canvas.addEventListener("mousemove",(e)=>{
   const overSanta=revealed && Math.abs(ptrX-cx)<=95*S && ptrY>=gy-260*S && ptrY<=gy+10;
   const sgy=gY(snowmanX);
   const overSnowman=snowmanStage>0 && Math.abs(ptrX-snowmanX)<42 && ptrY>=sgy-112 && ptrY<=sgy+12;
-  canvas.style.cursor=(overGift||overSanta||overSnowman)?"pointer":"crosshair";
+  canvas.style.cursor=(onMoon(ptrX,ptrY)||overGift||overSanta||overSnowman)?"pointer":"crosshair";
 });
 
 canvas.addEventListener("click",(e)=>{
@@ -889,6 +912,8 @@ canvas.addEventListener("click",(e)=>{
   const rect=canvas.getBoundingClientRect();
   const x=e.clientX-rect.left, y=e.clientY-rect.top;
   const now=performance.now();
+
+  if(onMoon(x,y)) return toggle404();
 
   if(pickingTree && pendingOrn){
     const idx=hitTreeIndex(x,y);
